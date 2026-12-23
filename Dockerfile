@@ -15,7 +15,7 @@ RUN npm run build
 # Runtime stage: distroless Node.js has no shell and no package manager, which leaves
 # little to exploit, and runs as a non-root user. The server imports only the Node.js
 # standard library, so no node_modules is copied; Node.js runs the TypeScript sources.
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:6abfcb367ebc291572c774c1592a986be2ab26a2486f73093401327495a5962a
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe
 WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
