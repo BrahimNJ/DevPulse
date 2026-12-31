@@ -7,6 +7,7 @@ import {
   sizeOf,
   type DeliveryData,
   type MergedPullRequest,
+  type OpenedIssue,
 } from './report.ts';
 
 const NOW = new Date('2026-10-23T00:00:00Z');
@@ -48,6 +49,25 @@ function data(overrides: Partial<DeliveryData> = {}): DeliveryData {
     issues: { enabled: true, sample: [], openedCount: 0, unansweredOpenCount: 0 },
     ...overrides,
   };
+}
+
+function issue(number: number, overrides: Partial<OpenedIssue> = {}): OpenedIssue {
+  return {
+    number,
+    createdAt: new Date(NOW.getTime() - 5 * 24 * HOUR),
+    author: 'dana',
+    isBot: false,
+    comments: [],
+    ...overrides,
+  };
+}
+
+function commentAfter(
+  hours: number,
+  author: string | null,
+  isBot = false,
+): OpenedIssue['comments'][number] {
+  return { author, isBot, createdAt: new Date(NOW.getTime() - 5 * 24 * HOUR + hours * HOUR) };
 }
 
 describe('percentile', () => {
@@ -207,5 +227,55 @@ describe('buildDeliveryReport', () => {
     assert.equal(report.bands.leadTime, null);
     assert.equal(report.bands.releaseFrequency, null);
     assert.equal(report.releases.daysSinceLast, null);
+  });
+  it('times the first answer to an issue by someone else than its author', () => {
+    const issues = [
+      // The author's own follow-up and a bot do not answer; bob does after 6 hours.
+      issue(1, {
+        comments: [
+          commentAfter(1, 'dana'),
+          commentAfter(2, 'triage', true),
+          commentAfter(6, 'bob'),
+        ],
+      }),
+      issue(2, { comments: [commentAfter(2, 'carol')] }),
+      issue(3, { comments: [commentAfter(40, 'bob')] }),
+      // Unanswered: a comment by a deleted account cannot be attributed.
+      issue(4, { comments: [commentAfter(3, null)] }),
+      // Opened by a bot: left out of the sample.
+      issue(5, { author: 'renovate', isBot: true, comments: [commentAfter(1, 'bob')] }),
+    ];
+    const report = buildDeliveryReport(
+      data({ issues: { enabled: true, sample: issues, openedCount: 60, unansweredOpenCount: 9 } }),
+      { now: NOW },
+    );
+
+    assert.deepEqual(report.issueResponse, {
+      opened: 60,
+      sampleSize: 4,
+      firstResponse: { medianHours: 6, p90Hours: 40, sampleSize: 3 },
+      answeredShare: 0.75,
+      unansweredOpen: 9,
+    });
+  });
+
+  it('measures no issue response where issues are turned off or absent', () => {
+    const disabled = buildDeliveryReport(
+      data({ issues: { enabled: false, sample: [], openedCount: 0, unansweredOpenCount: 0 } }),
+      { now: NOW },
+    );
+    const empty = buildDeliveryReport(
+      data({ issues: { enabled: true, sample: [], openedCount: null, unansweredOpenCount: null } }),
+      { now: NOW },
+    );
+
+    assert.equal(disabled.issueResponse, null);
+    assert.deepEqual(empty.issueResponse, {
+      opened: null,
+      sampleSize: 0,
+      firstResponse: null,
+      answeredShare: null,
+      unansweredOpen: null,
+    });
   });
 });

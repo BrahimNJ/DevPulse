@@ -130,6 +130,19 @@ export interface DeliveryReport {
     readonly top: readonly { readonly login: string; readonly share: number }[];
   } | null;
   readonly botShare: number;
+  /** First answers to issues; null when the repository has issues turned off. */
+  readonly issueResponse: {
+    /** Opened in the window; null when search is unavailable. */
+    readonly opened: number | null;
+    /** Issues of the sample opened by people; bots open issues nobody needs to answer. */
+    readonly sampleSize: number;
+    /** From opening to the first comment by someone other than the author, bots aside. */
+    readonly firstResponse: Distribution | null;
+    /** Share of the sample with such a comment; null without any issue. */
+    readonly answeredShare: number | null;
+    /** Opened in the window, still open, without any comment; null when search is unavailable. */
+    readonly unansweredOpen: number | null;
+  } | null;
   readonly bands: {
     readonly leadTime: Band | null;
     readonly releaseFrequency: Band | null;
@@ -170,6 +183,7 @@ export function buildDeliveryReport(data: DeliveryData, options: { now: Date }):
     staleOpen: data.staleOpenCount,
     sizes: sizes(humans),
     reviewers: reviewers(humans),
+    issueResponse: issueResponse(data.issues),
     botShare: ratio(data.sample.length - humans.length, data.sample.length) ?? 0,
     bands: bands(data, humans, options.now),
   };
@@ -194,6 +208,28 @@ function distribution(hours: readonly number[]): Distribution | null {
     medianHours: percentile(sorted, 0.5),
     p90Hours: percentile(sorted, 0.9),
     sampleSize: sorted.length,
+  };
+}
+
+function issueResponse(issues: IssueData): DeliveryReport['issueResponse'] {
+  if (!issues.enabled) {
+    return null;
+  }
+  const people = issues.sample.filter((issue) => !issue.isBot);
+  const waits = people.flatMap((issue) => {
+    const response = issue.comments.find(
+      (comment) => comment.author !== null && !comment.isBot && comment.author !== issue.author,
+    );
+    return response === undefined
+      ? []
+      : [Math.max(0, (response.createdAt.getTime() - issue.createdAt.getTime()) / HOUR_MS)];
+  });
+  return {
+    opened: issues.openedCount,
+    sampleSize: people.length,
+    firstResponse: distribution(waits),
+    answeredShare: ratio(waits.length, people.length),
+    unansweredOpen: issues.unansweredOpenCount,
   };
 }
 
