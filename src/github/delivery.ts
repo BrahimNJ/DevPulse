@@ -200,21 +200,22 @@ export async function fetchDeliveryData(
  */
 function countQuery(repo: string, now: Date): string {
   const since = isoDate(now, WINDOW_DAYS);
-  const repository = `${repo} is:pr`;
+  const pullRequests = `${repo} is:pr`;
+  const issues = `${repo} is:issue`;
   const searches: Record<string, string> = {
-    issuesOpened: `${repo} is:issue created:>=${since}`,
-    issuesUnanswered: `${repo} is:issue is:open comments:0 created:>=${since}`,
-    merged: `${repository} is:merged merged:>=${since}`,
-    abandoned: `${repository} is:closed is:unmerged closed:>=${since}`,
-    staleOpen: `${repository} is:open updated:<${isoDate(now, 30)}`,
-    reverts: `${repository} is:merged merged:>=${since} Revert in:title`,
+    issuesOpened: `${issues} created:>=${since}`,
+    issuesUnanswered: `${issues} is:open comments:0 created:>=${since}`,
+    merged: `${pullRequests} is:merged merged:>=${since}`,
+    abandoned: `${pullRequests} is:closed is:unmerged closed:>=${since}`,
+    staleOpen: `${pullRequests} is:open updated:<${isoDate(now, 30)}`,
+    reverts: `${pullRequests} is:merged merged:>=${since} Revert in:title`,
   };
   for (let week = 0; week < WEEKS; week += 1) {
     // Week 0 is the last seven days including today, week 11 twelve weeks ago; search
     // date ranges include both ends.
     const from = isoDate(now, 7 * week + 6);
     const to = isoDate(now, 7 * week);
-    searches[`week${String(week)}`] = `${repository} is:merged merged:${from}..${to}`;
+    searches[`week${String(week)}`] = `${pullRequests} is:merged merged:${from}..${to}`;
   }
   const aliases = Object.entries(searches)
     .map(
