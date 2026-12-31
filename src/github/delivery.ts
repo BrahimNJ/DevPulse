@@ -132,7 +132,7 @@ export async function fetchDeliveryData(
   name: string,
   now: Date,
 ): Promise<DeliveryData> {
-  const repository = `repo:${owner}/${name} is:pr`;
+  const repository = `repo:${owner}/${name}`;
   const notFound = `Repository ${owner}/${name} was not found, or the token cannot access it.`;
 
   const [sample, counts, opened] = await Promise.allSettled([
@@ -156,7 +156,7 @@ export async function fetchDeliveryData(
     .flatMap(toPullRequest)
     .filter((pullRequest) => pullRequest.mergedAt.getTime() >= windowStart);
   const releases = sample.value.repository.releases.nodes.flatMap(toRelease);
-  const issues = toIssues(opened.value.repository, windowStart);
+  const issues = opened.value.repository;
   const searched = count(counts.value, 'merged');
   // Search answers 0 for repositories it does not index, such as facebook/react, even
   // though they merge every day: rely on the sample and leave the rest unknown.
@@ -173,7 +173,7 @@ export async function fetchDeliveryData(
       revertCount: merged.filter((pullRequest) => isRevert(pullRequest.title)).length,
       weeklyMerged: [],
       releases,
-      issues,
+      issues: toIssues(issues, windowStart, null),
     };
   }
   return {
@@ -190,14 +190,20 @@ export async function fetchDeliveryData(
       count(counts.value, `week${String(WEEKS - 1 - index)}`),
     ),
     releases,
-    issues,
+    issues: toIssues(issues, windowStart, counts.value),
   };
 }
 
-/** Counts only (`first: 0`): merged, abandoned, stale and reverted pull requests, 12 weeks. */
-function countQuery(repository: string, now: Date): string {
+/**
+ * Counts only (`first: 0`): merged, abandoned, stale and reverted pull requests, 12 weeks,
+ * and issues opened or left without a comment.
+ */
+function countQuery(repo: string, now: Date): string {
   const since = isoDate(now, WINDOW_DAYS);
+  const repository = `${repo} is:pr`;
   const searches: Record<string, string> = {
+    issuesOpened: `${repo} is:issue created:>=${since}`,
+    issuesUnanswered: `${repo} is:issue is:open comments:0 created:>=${since}`,
     merged: `${repository} is:merged merged:>=${since}`,
     abandoned: `${repository} is:closed is:unmerged closed:>=${since}`,
     staleOpen: `${repository} is:open updated:<${isoDate(now, 30)}`,
@@ -279,12 +285,19 @@ function toRelease(node: SampleData['repository']['releases']['nodes'][number]):
       ];
 }
 
-function toIssues(repository: IssuesData['repository'], windowStart: number): IssueData {
+/** Without search (`counts` null), the counts over the whole window are unknown. */
+function toIssues(
+  repository: IssuesData['repository'],
+  windowStart: number,
+  counts: CountData | null,
+): IssueData {
   return {
     enabled: repository.hasIssuesEnabled,
     sample: repository.issues.nodes
       .map(toIssue)
       .filter((issue) => issue.createdAt.getTime() >= windowStart),
+    openedCount: counts === null ? null : count(counts, 'issuesOpened'),
+    unansweredOpenCount: counts === null ? null : count(counts, 'issuesUnanswered'),
   };
 }
 

@@ -47,6 +47,10 @@ export interface IssueData {
   readonly enabled: boolean;
   /** The most recently opened issues of the window, most recent first. */
   readonly sample: readonly OpenedIssue[];
+  /** Opened in the window; null when search is unavailable. */
+  readonly openedCount: number | null;
+  /** Opened in the window and still open without a comment; null when search is unavailable. */
+  readonly unansweredOpenCount: number | null;
 }
 
 /** Raw delivery data of a repository over a window, as read from GitHub. */

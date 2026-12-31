@@ -28,7 +28,7 @@ const DELIVERY: DeliveryData = {
   revertCount: 0,
   weeklyMerged: [],
   releases: [],
-  issues: { enabled: true, sample: [] },
+  issues: { enabled: true, sample: [], openedCount: 0, unansweredOpenCount: 0 },
 };
 
 const ACTIVITY: ActivityData = {

@@ -120,6 +120,8 @@ function counts(merged = 340): unknown {
     abandoned: { issueCount: 41 },
     staleOpen: { issueCount: 6 },
     reverts: { issueCount: 3 },
+    issuesOpened: { issueCount: 58 },
+    issuesUnanswered: { issueCount: 4 },
   };
   for (let week = 0; week < 12; week += 1) {
     data[`week${String(week)}`] = { issueCount: week };
@@ -177,6 +179,10 @@ describe('fetchDeliveryData', () => {
       countQuery,
       /staleOpen: search\(query: "repo:acme\/app is:pr is:open updated:<2026-09-23"/,
     );
+    assert.match(
+      countQuery,
+      /issuesUnanswered: search\(query: "repo:acme\/app is:issue is:open comments:0 created:>=2026-07-25"/,
+    );
     assert.equal(calls.length, 3);
   });
 
@@ -186,6 +192,8 @@ describe('fetchDeliveryData', () => {
     const data = await fetchDeliveryData(client(fetch), 'acme', 'app', NOW);
 
     assert.equal(data.issues.enabled, true);
+    assert.equal(data.issues.openedCount, 58);
+    assert.equal(data.issues.unansweredOpenCount, 4);
     assert.deepEqual(data.issues.sample, [
       {
         number: 21,
@@ -216,7 +224,8 @@ describe('fetchDeliveryData', () => {
 
     const data = await fetchDeliveryData(client(fetch), 'acme', 'app', NOW);
 
-    assert.deepEqual(data.issues, { enabled: false, sample: [] });
+    assert.equal(data.issues.enabled, false);
+    assert.deepEqual(data.issues.sample, []);
   });
 
   it('falls back on the sample for a repository that search does not index', async () => {
@@ -230,6 +239,9 @@ describe('fetchDeliveryData', () => {
     assert.equal(data.abandonedCount, null);
     assert.equal(data.staleOpenCount, null);
     assert.deepEqual(data.weeklyMerged, []);
+    assert.equal(data.issues.openedCount, null);
+    assert.equal(data.issues.unansweredOpenCount, null);
+    assert.equal(data.issues.sample.length, 2);
   });
 
   it('reports a missing repository as not found', async () => {
