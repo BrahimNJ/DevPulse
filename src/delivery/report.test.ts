@@ -45,6 +45,7 @@ function data(overrides: Partial<DeliveryData> = {}): DeliveryData {
     revertCount: 0,
     weeklyMerged: [],
     releases: [],
+    issues: { enabled: true, sample: [] },
     ...overrides,
   };
 }

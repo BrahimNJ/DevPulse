@@ -24,6 +24,31 @@ export interface Release {
   readonly isPrerelease: boolean;
 }
 
+/** A comment on an issue; a deleted account has no author. */
+export interface IssueComment {
+  readonly author: string | null;
+  readonly isBot: boolean;
+  readonly createdAt: Date;
+}
+
+/** An issue opened in the window, from the most recently opened. */
+export interface OpenedIssue {
+  readonly number: number;
+  readonly createdAt: Date;
+  readonly author: string | null;
+  readonly isBot: boolean;
+  /** The first comments, in order. */
+  readonly comments: readonly IssueComment[];
+}
+
+/** Issues opened in the window, as read from GitHub. */
+export interface IssueData {
+  /** False when the repository has issues turned off. */
+  readonly enabled: boolean;
+  /** The most recently opened issues of the window, most recent first. */
+  readonly sample: readonly OpenedIssue[];
+}
+
 /** Raw delivery data of a repository over a window, as read from GitHub. */
 export interface DeliveryData {
   readonly owner: string;
@@ -47,6 +72,7 @@ export interface DeliveryData {
   readonly weeklyMerged: readonly number[];
   /** Most recent first. */
   readonly releases: readonly Release[];
+  readonly issues: IssueData;
 }
 
 export type Band = 'elite' | 'high' | 'medium' | 'low';

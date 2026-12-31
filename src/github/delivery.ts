@@ -1,4 +1,11 @@
-import type { DeliveryData, MergedPullRequest, Release } from '../delivery/report.ts';
+import type {
+  DeliveryData,
+  IssueComment,
+  IssueData,
+  MergedPullRequest,
+  OpenedIssue,
+  Release,
+} from '../delivery/report.ts';
 import type { GitHubClient } from './client.ts';
 
 /** Days of history behind every delivery report. */
@@ -39,6 +46,27 @@ interface SampleData {
   };
 }
 
+interface Actor {
+  readonly login: string;
+  readonly __typename: string;
+}
+
+interface IssueNode {
+  readonly number: number;
+  readonly createdAt: string;
+  readonly author: Actor | null;
+  readonly comments: {
+    readonly nodes: readonly { readonly createdAt: string; readonly author: Actor | null }[];
+  };
+}
+
+interface IssuesData {
+  readonly repository: {
+    readonly hasIssuesEnabled: boolean;
+    readonly issues: { readonly nodes: readonly IssueNode[] };
+  };
+}
+
 type CountData = Readonly<Record<string, SearchCount>>;
 
 const PULL_REQUEST_FIELDS = `
@@ -69,9 +97,29 @@ const SAMPLE_QUERY = `
 `;
 
 /**
+ * The 100 most recently opened issues with their first five comments: 1 point, measured
+ * with `rateLimit(dryRun: true)`. The repository's own list leaves pull requests out.
+ */
+const ISSUES_QUERY = `
+  query ($owner: String!, $name: String!) {
+    repository(owner: $owner, name: $name) {
+      hasIssuesEnabled
+      issues(first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
+        nodes {
+          number createdAt
+          author { login __typename }
+          comments(first: 5) { nodes { createdAt author { login __typename } } }
+        }
+      }
+    }
+  }
+`;
+
+/**
  * Reads the delivery history of a repository over the last 90 days: a sample of recently
- * merged pull requests with their first reviews, the releases, and counts by search.
- * Two GraphQL requests run in parallel and cost 1 point each (measured with
+ * merged pull requests with their first reviews, the releases, the recently opened issues
+ * with their first comments, and counts by search. Three GraphQL requests run in
+ * parallel and cost 1 point each (measured with
  * `rateLimit(dryRun: true)`). The counts search by date, so they cover the whole window
  * even when the sample of a busy repository covers only a few days.
  *
@@ -87,9 +135,10 @@ export async function fetchDeliveryData(
   const repository = `repo:${owner}/${name} is:pr`;
   const notFound = `Repository ${owner}/${name} was not found, or the token cannot access it.`;
 
-  const [sample, counts] = await Promise.allSettled([
+  const [sample, counts, opened] = await Promise.allSettled([
     client.graphql<SampleData>(SAMPLE_QUERY, { owner, name }, notFound),
     client.graphql<CountData>(countQuery(repository, now), {}, notFound),
+    client.graphql<IssuesData>(ISSUES_QUERY, { owner, name }, notFound),
   ]);
   // The first query reports a missing repository precisely; report it first.
   if (sample.status === 'rejected') {
@@ -98,12 +147,16 @@ export async function fetchDeliveryData(
   if (counts.status === 'rejected') {
     throw counts.reason;
   }
+  if (opened.status === 'rejected') {
+    throw opened.reason;
+  }
 
   const windowStart = now.getTime() - WINDOW_DAYS * DAY_MS;
   const merged = sample.value.repository.pullRequests.nodes
     .flatMap(toPullRequest)
     .filter((pullRequest) => pullRequest.mergedAt.getTime() >= windowStart);
   const releases = sample.value.repository.releases.nodes.flatMap(toRelease);
+  const issues = toIssues(opened.value.repository, windowStart);
   const searched = count(counts.value, 'merged');
   // Search answers 0 for repositories it does not index, such as facebook/react, even
   // though they merge every day: rely on the sample and leave the rest unknown.
@@ -120,6 +173,7 @@ export async function fetchDeliveryData(
       revertCount: merged.filter((pullRequest) => isRevert(pullRequest.title)).length,
       weeklyMerged: [],
       releases,
+      issues,
     };
   }
   return {
@@ -136,6 +190,7 @@ export async function fetchDeliveryData(
       count(counts.value, `week${String(WEEKS - 1 - index)}`),
     ),
     releases,
+    issues,
   };
 }
 
@@ -222,6 +277,29 @@ function toRelease(node: SampleData['repository']['releases']['nodes'][number]):
           isPrerelease: node.isPrerelease,
         },
       ];
+}
+
+function toIssues(repository: IssuesData['repository'], windowStart: number): IssueData {
+  return {
+    enabled: repository.hasIssuesEnabled,
+    sample: repository.issues.nodes
+      .map(toIssue)
+      .filter((issue) => issue.createdAt.getTime() >= windowStart),
+  };
+}
+
+function toIssue(node: IssueNode): OpenedIssue {
+  return {
+    number: node.number,
+    createdAt: new Date(node.createdAt),
+    author: node.author?.login ?? null,
+    isBot: node.author?.__typename === 'Bot',
+    comments: node.comments.nodes.map((comment): IssueComment => ({
+      author: comment.author?.login ?? null,
+      isBot: comment.author?.__typename === 'Bot',
+      createdAt: new Date(comment.createdAt),
+    })),
+  };
 }
 
 /**
