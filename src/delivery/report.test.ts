@@ -228,6 +228,7 @@ describe('buildDeliveryReport', () => {
     assert.equal(report.bands.releaseFrequency, null);
     assert.equal(report.releases.daysSinceLast, null);
   });
+
   it('times the first answer to an issue by someone else than its author', () => {
     const issues = [
       // The author's own follow-up and a bot do not answer; bob does after 6 hours.
@@ -253,6 +254,7 @@ describe('buildDeliveryReport', () => {
     assert.deepEqual(report.issueResponse, {
       opened: 60,
       sampleSize: 4,
+      sampleSince: new Date(NOW.getTime() - 5 * 24 * HOUR),
       firstResponse: { medianHours: 6, p90Hours: 40, sampleSize: 3 },
       answeredShare: 0.75,
       unansweredOpen: 9,
@@ -273,9 +275,21 @@ describe('buildDeliveryReport', () => {
     assert.deepEqual(empty.issueResponse, {
       opened: null,
       sampleSize: 0,
+      sampleSince: null,
       firstResponse: null,
       answeredShare: null,
       unansweredOpen: null,
     });
+  });
+
+  it('counts a comment dated before the issue as an immediate answer', () => {
+    // Should GitHub ever date a comment before its issue, the wait is 0, not negative.
+    const moved = issue(1, { comments: [commentAfter(-3, 'bob')] });
+    const report = buildDeliveryReport(
+      data({ issues: { enabled: true, sample: [moved], openedCount: 1, unansweredOpenCount: 0 } }),
+      { now: NOW },
+    );
+
+    assert.equal(report.issueResponse?.firstResponse?.medianHours, 0);
   });
 });

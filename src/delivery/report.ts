@@ -132,15 +132,24 @@ export interface DeliveryReport {
   readonly botShare: number;
   /** First answers to issues; null when the repository has issues turned off. */
   readonly issueResponse: {
-    /** Opened in the window; null when search is unavailable. */
+    /** Opened in the window, by bots too; null when search is unavailable. */
     readonly opened: number | null;
     /** Issues of the sample opened by people; bots open issues nobody needs to answer. */
     readonly sampleSize: number;
+    /**
+     * Opening of the oldest issue of the sample: on a busy repository the sample covers
+     * a few weeks, and no wait can be longer than its age. Null without any issue.
+     */
+    readonly sampleSince: Date | null;
     /** From opening to the first comment by someone other than the author, bots aside. */
     readonly firstResponse: Distribution | null;
     /** Share of the sample with such a comment; null without any issue. */
     readonly answeredShare: number | null;
-    /** Opened in the window, still open, without any comment; null when search is unavailable. */
+    /**
+     * Opened in the window, by bots too, still open and without any comment at all, even
+     * from the author or a bot: not the complement of `answeredShare`. Null when search
+     * is unavailable.
+     */
     readonly unansweredOpen: number | null;
   } | null;
   readonly bands: {
@@ -216,6 +225,7 @@ function issueResponse(issues: IssueData): DeliveryReport['issueResponse'] {
     return null;
   }
   const people = issues.sample.filter((issue) => !issue.isBot);
+  const oldest = Math.min(...people.map((issue) => issue.createdAt.getTime()));
   const waits = people.flatMap((issue) => {
     const response = issue.comments.find(
       (comment) => comment.author !== null && !comment.isBot && comment.author !== issue.author,
@@ -227,6 +237,7 @@ function issueResponse(issues: IssueData): DeliveryReport['issueResponse'] {
   return {
     opened: issues.openedCount,
     sampleSize: people.length,
+    sampleSince: people.length === 0 ? null : new Date(oldest),
     firstResponse: distribution(waits),
     answeredShare: ratio(waits.length, people.length),
     unansweredOpen: issues.unansweredOpenCount,
