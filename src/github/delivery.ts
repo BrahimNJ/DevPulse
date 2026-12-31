@@ -285,19 +285,27 @@ function toRelease(node: SampleData['repository']['releases']['nodes'][number]):
       ];
 }
 
-/** Without search (`counts` null), the counts over the whole window are unknown. */
+/**
+ * Without search (`counts` null), the counts over the whole window are unknown. Search
+ * also answers 0 for a repository it does not index even when the pull request counts
+ * could not tell, as for a repository that merged nothing: an opened count of 0 against
+ * issues in the sample means search did not index it.
+ */
 function toIssues(
   repository: IssuesData['repository'],
   windowStart: number,
   counts: CountData | null,
 ): IssueData {
+  const sample = repository.issues.nodes
+    .map(toIssue)
+    .filter((issue) => issue.createdAt.getTime() >= windowStart);
+  const opened = counts === null ? 0 : count(counts, 'issuesOpened');
+  const indexed = counts !== null && (opened > 0 || sample.length === 0);
   return {
     enabled: repository.hasIssuesEnabled,
-    sample: repository.issues.nodes
-      .map(toIssue)
-      .filter((issue) => issue.createdAt.getTime() >= windowStart),
-    openedCount: counts === null ? null : count(counts, 'issuesOpened'),
-    unansweredOpenCount: counts === null ? null : count(counts, 'issuesUnanswered'),
+    sample,
+    openedCount: indexed ? opened : null,
+    unansweredOpenCount: indexed ? count(counts, 'issuesUnanswered') : null,
   };
 }
 

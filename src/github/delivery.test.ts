@@ -114,13 +114,13 @@ const ISSUES = {
   },
 };
 
-function counts(merged = 340): unknown {
+function counts(merged = 340, issuesOpened = 58): unknown {
   const data: Record<string, { issueCount: number }> = {
     merged: { issueCount: merged },
     abandoned: { issueCount: 41 },
     staleOpen: { issueCount: 6 },
     reverts: { issueCount: 3 },
-    issuesOpened: { issueCount: 58 },
+    issuesOpened: { issueCount: issuesOpened },
     issuesUnanswered: { issueCount: 4 },
   };
   for (let week = 0; week < 12; week += 1) {
@@ -226,6 +226,19 @@ describe('fetchDeliveryData', () => {
 
     assert.equal(data.issues.enabled, false);
     assert.deepEqual(data.issues.sample, []);
+  });
+
+  it('leaves the issue counts unknown when search answers 0 despite opened issues', async () => {
+    const noMerge = {
+      data: { repository: { ...SAMPLE.data.repository, pullRequests: { nodes: [] } } },
+    };
+    const { fetch } = fakeFetch({ sample: noMerge, counts: counts(0, 0) });
+
+    const data = await fetchDeliveryData(client(fetch), 'acme', 'tracker', NOW);
+
+    assert.equal(data.issues.sample.length, 2);
+    assert.equal(data.issues.openedCount, null);
+    assert.equal(data.issues.unansweredOpenCount, null);
   });
 
   it('falls back on the sample for a repository that search does not index', async () => {
