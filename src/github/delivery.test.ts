@@ -12,7 +12,7 @@ interface Call {
 }
 
 /** Answers each GraphQL request by the kind of query it is, and records it. */
-function fakeFetch(answers: { sample: unknown; counts: unknown }): {
+function fakeFetch(answers: { sample: unknown; counts: unknown; issues?: unknown }): {
   fetch: typeof fetch;
   calls: Call[];
 } {
@@ -20,7 +20,11 @@ function fakeFetch(answers: { sample: unknown; counts: unknown }): {
   const replay: typeof fetch = (_input, init) => {
     const body = JSON.parse(init?.body as string) as Call;
     calls.push(body);
-    const answer = body.query.includes('releases') ? answers.sample : answers.counts;
+    const answer = body.query.includes('hasIssuesEnabled')
+      ? (answers.issues ?? ISSUES)
+      : body.query.includes('releases')
+        ? answers.sample
+        : answers.counts;
     return Promise.resolve(Response.json(answer));
   };
   return { fetch: replay, calls };
@@ -72,12 +76,52 @@ const SAMPLE = {
   },
 };
 
-function counts(merged = 340): unknown {
+const ISSUES = {
+  data: {
+    repository: {
+      hasIssuesEnabled: true,
+      issues: {
+        nodes: [
+          {
+            number: 21,
+            createdAt: '2026-10-22T00:00:00Z',
+            author: { login: 'dana', __typename: 'User' },
+            comments: {
+              nodes: [
+                {
+                  createdAt: '2026-10-22T01:00:00Z',
+                  author: { login: 'stale-bot', __typename: 'Bot' },
+                },
+                { createdAt: '2026-10-22T03:00:00Z', author: { login: 'bob', __typename: 'User' } },
+              ],
+            },
+          },
+          {
+            number: 20,
+            createdAt: '2026-10-21T00:00:00Z',
+            author: null,
+            comments: { nodes: [{ createdAt: '2026-10-21T02:00:00Z', author: null }] },
+          },
+          {
+            number: 2,
+            createdAt: '2026-01-01T00:00:00Z',
+            author: { login: 'erin', __typename: 'User' },
+            comments: { nodes: [] },
+          },
+        ],
+      },
+    },
+  },
+};
+
+function counts(merged = 340, issuesOpened = 58): unknown {
   const data: Record<string, { issueCount: number }> = {
     merged: { issueCount: merged },
     abandoned: { issueCount: 41 },
     staleOpen: { issueCount: 6 },
     reverts: { issueCount: 3 },
+    issuesOpened: { issueCount: issuesOpened },
+    issuesUnanswered: { issueCount: 4 },
   };
   for (let week = 0; week < 12; week += 1) {
     data[`week${String(week)}`] = { issueCount: week };
@@ -135,7 +179,66 @@ describe('fetchDeliveryData', () => {
       countQuery,
       /staleOpen: search\(query: "repo:acme\/app is:pr is:open updated:<2026-09-23"/,
     );
-    assert.equal(calls.length, 2);
+    assert.match(
+      countQuery,
+      /issuesUnanswered: search\(query: "repo:acme\/app is:issue is:open comments:0 created:>=2026-07-25"/,
+    );
+    assert.equal(calls.length, 3);
+  });
+
+  it('reads the issues opened in the window with their first comments', async () => {
+    const { fetch } = fakeFetch({ sample: SAMPLE, counts: counts() });
+
+    const data = await fetchDeliveryData(client(fetch), 'acme', 'app', NOW);
+
+    assert.equal(data.issues.enabled, true);
+    assert.equal(data.issues.openedCount, 58);
+    assert.equal(data.issues.unansweredOpenCount, 4);
+    assert.deepEqual(data.issues.sample, [
+      {
+        number: 21,
+        createdAt: new Date('2026-10-22T00:00:00Z'),
+        author: 'dana',
+        isBot: false,
+        comments: [
+          { author: 'stale-bot', isBot: true, createdAt: new Date('2026-10-22T01:00:00Z') },
+          { author: 'bob', isBot: false, createdAt: new Date('2026-10-22T03:00:00Z') },
+        ],
+      },
+      {
+        number: 20,
+        createdAt: new Date('2026-10-21T00:00:00Z'),
+        author: null,
+        isBot: false,
+        comments: [{ author: null, isBot: false, createdAt: new Date('2026-10-21T02:00:00Z') }],
+      },
+    ]);
+  });
+
+  it('says when a repository has issues turned off', async () => {
+    const { fetch } = fakeFetch({
+      sample: SAMPLE,
+      counts: counts(),
+      issues: { data: { repository: { hasIssuesEnabled: false, issues: { nodes: [] } } } },
+    });
+
+    const data = await fetchDeliveryData(client(fetch), 'acme', 'app', NOW);
+
+    assert.equal(data.issues.enabled, false);
+    assert.deepEqual(data.issues.sample, []);
+  });
+
+  it('leaves the issue counts unknown when search answers 0 despite opened issues', async () => {
+    const noMerge = {
+      data: { repository: { ...SAMPLE.data.repository, pullRequests: { nodes: [] } } },
+    };
+    const { fetch } = fakeFetch({ sample: noMerge, counts: counts(0, 0) });
+
+    const data = await fetchDeliveryData(client(fetch), 'acme', 'tracker', NOW);
+
+    assert.equal(data.issues.sample.length, 2);
+    assert.equal(data.issues.openedCount, null);
+    assert.equal(data.issues.unansweredOpenCount, null);
   });
 
   it('falls back on the sample for a repository that search does not index', async () => {
@@ -149,6 +252,9 @@ describe('fetchDeliveryData', () => {
     assert.equal(data.abandonedCount, null);
     assert.equal(data.staleOpenCount, null);
     assert.deepEqual(data.weeklyMerged, []);
+    assert.equal(data.issues.openedCount, null);
+    assert.equal(data.issues.unansweredOpenCount, null);
+    assert.equal(data.issues.sample.length, 2);
   });
 
   it('reports a missing repository as not found', async () => {

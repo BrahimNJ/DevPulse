@@ -143,6 +143,14 @@ export const DEMO_DELIVERY_REPORT: DeliveryReportResponse = {
     ],
   },
   botShare: 0.01,
+  issueResponse: {
+    opened: 514,
+    sampleSize: 99,
+    sampleSince: '2026-10-02T00:00:00.000Z',
+    firstResponse: { medianHours: 7, p90Hours: 44, sampleSize: 36 },
+    answeredShare: 0.36,
+    unansweredOpen: 117,
+  },
   bands: { leadTime: 'high', releaseFrequency: 'high', changeFailure: 'elite' },
 };
 

@@ -24,6 +24,35 @@ export interface Release {
   readonly isPrerelease: boolean;
 }
 
+/** A comment on an issue; a deleted account has no author. */
+export interface IssueComment {
+  readonly author: string | null;
+  readonly isBot: boolean;
+  readonly createdAt: Date;
+}
+
+/** An issue opened in the window, from the most recently opened. */
+export interface OpenedIssue {
+  readonly number: number;
+  readonly createdAt: Date;
+  readonly author: string | null;
+  readonly isBot: boolean;
+  /** The first comments, in order. */
+  readonly comments: readonly IssueComment[];
+}
+
+/** Issues opened in the window, as read from GitHub. */
+export interface IssueData {
+  /** False when the repository has issues turned off. */
+  readonly enabled: boolean;
+  /** The most recently opened issues of the window, most recent first. */
+  readonly sample: readonly OpenedIssue[];
+  /** Opened in the window; null when search is unavailable. */
+  readonly openedCount: number | null;
+  /** Opened in the window and still open without a comment; null when search is unavailable. */
+  readonly unansweredOpenCount: number | null;
+}
+
 /** Raw delivery data of a repository over a window, as read from GitHub. */
 export interface DeliveryData {
   readonly owner: string;
@@ -47,6 +76,7 @@ export interface DeliveryData {
   readonly weeklyMerged: readonly number[];
   /** Most recent first. */
   readonly releases: readonly Release[];
+  readonly issues: IssueData;
 }
 
 export type Band = 'elite' | 'high' | 'medium' | 'low';
@@ -100,6 +130,28 @@ export interface DeliveryReport {
     readonly top: readonly { readonly login: string; readonly share: number }[];
   } | null;
   readonly botShare: number;
+  /** First answers to issues; null when the repository has issues turned off. */
+  readonly issueResponse: {
+    /** Opened in the window, by bots too; null when search is unavailable. */
+    readonly opened: number | null;
+    /** Issues of the sample opened by people; bots open issues nobody needs to answer. */
+    readonly sampleSize: number;
+    /**
+     * Opening of the oldest issue of the sample: on a busy repository the sample covers
+     * a few weeks, and no wait can be longer than its age. Null without any issue.
+     */
+    readonly sampleSince: Date | null;
+    /** From opening to the first comment by someone other than the author, bots aside. */
+    readonly firstResponse: Distribution | null;
+    /** Share of the sample with such a comment; null without any issue. */
+    readonly answeredShare: number | null;
+    /**
+     * Opened in the window, by bots too, still open and without any comment at all, even
+     * from the author or a bot: not the complement of `answeredShare`. Null when search
+     * is unavailable.
+     */
+    readonly unansweredOpen: number | null;
+  } | null;
   readonly bands: {
     readonly leadTime: Band | null;
     readonly releaseFrequency: Band | null;
@@ -140,6 +192,7 @@ export function buildDeliveryReport(data: DeliveryData, options: { now: Date }):
     staleOpen: data.staleOpenCount,
     sizes: sizes(humans),
     reviewers: reviewers(humans),
+    issueResponse: issueResponse(data.issues),
     botShare: ratio(data.sample.length - humans.length, data.sample.length) ?? 0,
     bands: bands(data, humans, options.now),
   };
@@ -164,6 +217,30 @@ function distribution(hours: readonly number[]): Distribution | null {
     medianHours: percentile(sorted, 0.5),
     p90Hours: percentile(sorted, 0.9),
     sampleSize: sorted.length,
+  };
+}
+
+function issueResponse(issues: IssueData): DeliveryReport['issueResponse'] {
+  if (!issues.enabled) {
+    return null;
+  }
+  const people = issues.sample.filter((issue) => !issue.isBot);
+  const oldest = Math.min(...people.map((issue) => issue.createdAt.getTime()));
+  const waits = people.flatMap((issue) => {
+    const response = issue.comments.find(
+      (comment) => comment.author !== null && !comment.isBot && comment.author !== issue.author,
+    );
+    return response === undefined
+      ? []
+      : [Math.max(0, (response.createdAt.getTime() - issue.createdAt.getTime()) / HOUR_MS)];
+  });
+  return {
+    opened: issues.openedCount,
+    sampleSize: people.length,
+    sampleSince: people.length === 0 ? null : new Date(oldest),
+    firstResponse: distribution(waits),
+    answeredShare: ratio(waits.length, people.length),
+    unansweredOpen: issues.unansweredOpenCount,
   };
 }
 
